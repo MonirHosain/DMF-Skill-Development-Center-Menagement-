@@ -1,0 +1,7 @@
+# DMF Skill Development Center - Student Management System v3
+# Install with: pip install -r requirements.txt
+
+reportlab>=4.0.0
+Pillow>=10.0.0
+pyinstaller>=6.0.0
+qrcode>=7.0.0
