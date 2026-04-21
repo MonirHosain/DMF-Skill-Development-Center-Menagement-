@@ -29,24 +29,20 @@ class CostsPanel(tk.Frame):
         body.columnconfigure(1, weight=2)
         body.rowconfigure(0, weight=1)
 
-        # ── Left: form & stats ────────────────────────────────────────────
+        # ── Left: stats only ─────────────────────────────────────────────
         left = tk.Frame(body, bg=theme.BG)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         left.columnconfigure(0, weight=1)
-        left.rowconfigure(1, weight=1)
-
-        form_card = W.Card(left, title="Add Cost Entry")
-        form_card.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        self._build_form(form_card.inner)
+        left.rowconfigure(0, weight=1)
 
         stats_card = W.Card(left, title="Cost Summary")
-        stats_card.grid(row=1, column=0, sticky="nsew")
+        stats_card.grid(row=0, column=0, sticky="nsew")
         self._build_stats(stats_card.inner)
 
         # ── Right: table ──────────────────────────────────────────────────
         right = W.Card(body)
         right.grid(row=0, column=1, sticky="nsew")
-        right.inner.rowconfigure(2, weight=1)
+        right.inner.rowconfigure(3, weight=1)
         right.inner.columnconfigure(0, weight=1)
 
         # Tabs for cost type
@@ -107,10 +103,12 @@ class CostsPanel(tk.Frame):
 
         tb = W.Toolbar(right.inner, search_cmd=self._filter_table, search_hint="Filter by description, bearer, or investor…")
         tb.grid(row=2, column=0, sticky="ew", padx=8, pady=(8, 4))
+        tb.add_btn("Add Cost Bearer", self._add_cost_bearer, color=theme.ACCENT2, icon="👤")
+        tb.add_btn("Add Cost", self._add_cost, color=theme.SUCCESS, icon="➕")
+        tb.add_btn("Edit", self._edit_cost, color=theme.ACCENT2, icon="✏️")
         tb.add_btn("Mark Paid", self._mark_paid, color=theme.SUCCESS, icon="✓")
         tb.add_btn("Receipt", self._gen_cost_receipt, color="#7c3aed", icon="📄")
         tb.add_btn("Details", self._view_cost_details, color=theme.ACCENT2, icon="👁")
-        tb.add_btn("Edit", self._edit_cost, color=theme.ACCENT2, icon="✏️")
 
         cols = ("Type", "Description", "Course", "Investor", "Bearer", "Amount", "Paid", "Remaining", "Date")
         self._table = W.StyledTable(right.inner, columns=cols)
@@ -126,98 +124,12 @@ class CostsPanel(tk.Frame):
         self._filter_query = ""
         self._load_table()
 
-    def _build_form(self, parent):
-        sf = W.ScrollFrame(parent, bg=theme.CARD_BG)
-        sf.pack(fill="both", expand=True)
-        f = sf.inner
-
-        # Cost type selector
-        tk.Label(f, text="Cost Type *", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(12, 2))
-        self._type_var = tk.StringVar(value="Course-wise")
-        type_combo = ttk.Combobox(f, textvariable=self._type_var, values=COST_TYPES, state="readonly", font=theme.FONT_BODY)
-        type_combo.pack(fill="x", padx=14, pady=(0, 8))
-        type_combo.bind("<<ComboboxSelected>>", self._on_type_change)
-
-        # Course selector (hidden for General)
-        tk.Label(f, text="Course (for course-wise costs)", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(0, 2))
-        self._course_var = tk.StringVar(value="")
-        self._course_combo = ttk.Combobox(f, textvariable=self._course_var, state="readonly", font=theme.FONT_BODY)
-        self._course_combo.pack(fill="x", padx=14, pady=(0, 8))
-        self._load_courses()
-
-        # Description
-        self._desc_field = W.FormField(f, "Description *", required=True)
-        self._desc_field.pack(fill="x", padx=14, pady=4)
-
-        # Amount
-        self._amount_field = W.FormField(f, "Amount (৳) *", required=True)
-        self._amount_field.pack(fill="x", padx=14, pady=4)
-
-        # Paid amount
-        tk.Label(f, text="Paid Amount (৳)", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(12, 2))
-        self._paid_amount_var = tk.StringVar(value="0")
-        tk.Entry(f, textvariable=self._paid_amount_var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
-                 relief="solid", bd=1).pack(fill="x", padx=14, pady=(0, 8), ipady=4)
-
-        # Amount borne by
-        tk.Label(f, text="Amount Borne By", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(0, 2))
-        self._bearer_var = tk.StringVar(value="")
-        tk.Entry(f, textvariable=self._bearer_var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
-                 relief="solid", bd=1).pack(fill="x", padx=14, pady=(0, 8), ipady=4)
-
-        # Investor / Manager
-        tk.Label(f, text="Investor / Manager", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(0, 2))
-        self._investor_var = tk.StringVar(value="")
-        tk.Entry(f, textvariable=self._investor_var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
-                 relief="solid", bd=1).pack(fill="x", padx=14, pady=(0, 8), ipady=4)
-
-        # Notes
-        tk.Label(f, text="Notes", font=theme.FONT_SMALL_B, fg=theme.TEXT_MID,
-                 bg=theme.CARD_BG, anchor="w").pack(fill="x", padx=14, pady=(0, 2))
-        self._note_var = tk.StringVar()
-        note_entry = tk.Entry(f, textvariable=self._note_var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
-                              relief="solid", bd=1)
-        note_entry.pack(fill="x", padx=14, pady=(0, 12), ipady=4)
-
-        # Buttons
-        btn_frame = tk.Frame(f, bg=theme.CARD_BG)
-        btn_frame.pack(fill="x", padx=14, pady=(0, 12))
-        W.make_btn(btn_frame, "Save Cost", self._save_cost, icon="💾", color=theme.SUCCESS).pack(side="left")
-        W.make_btn(btn_frame, "Clear", self._clear_form, color=theme.TEXT_LIGHT).pack(side="left", padx=(8, 0))
-
-        self._mode_label = tk.Label(f, text="Mode: Add New", font=theme.FONT_SMALL,
-                                     fg=theme.TEXT_LIGHT, bg=theme.CARD_BG)
-        self._mode_label.pack(anchor="w", padx=14, pady=(0, 8))
 
     def _build_stats(self, parent):
         self._stats_frame = tk.Frame(parent, bg=theme.CARD_BG)
         self._stats_frame.pack(fill="both", expand=True, padx=12, pady=12)
         self._refresh_stats()
 
-    def _load_courses(self):
-        courses = db.get_course_names()
-        course_names = [f"{c[1]} (৳{c[2]:,.0f})" for c in courses]
-        self._course_combo['values'] = course_names
-        self._course_map = {f"{c[1]} (৳{c[2]:,.0f})": c[0] for c in courses}
-
-    def _load_employees(self):
-        employees = db.get_employee_names()
-        emp_names = [e[1] for e in employees]
-        self._employee_combo['values'] = emp_names
-        self._employee_map = {e[1]: e[0] for e in employees}
-
-    def _on_type_change(self, *args):
-        cost_type = self._type_var.get()
-        if cost_type == "General":
-            self._course_combo.set("")
-            self._course_combo.config(state="disabled")
-        else:
-            self._course_combo.config(state="readonly")
 
     def _configure_table_columns(self, columns, widths, anchors=None):
         self._table.config(columns=columns)
@@ -259,65 +171,6 @@ class CostsPanel(tk.Frame):
         self._filter_query = query
         self._load_table()
 
-    def _save_cost(self):
-        cost_type = self._type_var.get()
-        description = self._desc_field.get().strip()
-        
-        if not description:
-            messagebox.showwarning("Validation", "Description is required.", parent=self)
-            return
-
-        try:
-            amount = float(self._amount_field.get())
-            if amount <= 0:
-                raise ValueError
-        except ValueError:
-            messagebox.showwarning("Validation", "Amount must be a positive number.", parent=self)
-            return
-
-        try:
-            paid_amount = float(self._paid_amount_var.get() or "0")
-            if paid_amount < 0:
-                raise ValueError
-        except ValueError:
-            messagebox.showwarning("Validation", "Paid amount must be non-negative.", parent=self)
-            return
-
-        course_id = None
-        if cost_type == "Course-wise":
-            course_sel = self._course_var.get()
-            if not course_sel:
-                messagebox.showwarning("Validation", "Select a course for course-wise costs.", parent=self)
-                return
-            course_id = self._course_map.get(course_sel)
-
-        bearer_name = self._bearer_var.get().strip() or None
-        cost_type_key = "general" if cost_type == "General" else "course-wise"
-        
-        data = {
-            "cost_type": cost_type_key,
-            "course_id": course_id,
-            "description": description,
-            "amount": amount,
-            "paid_amount": paid_amount,
-            "paid_by": bearer_name,
-            "paid_date": date.today().isoformat() if paid_amount > 0 else None,
-            "note": self._note_var.get().strip() or None,
-            "investor": self._investor_var.get().strip() or None,
-        }
-
-        try:
-            if self._sel_cost_id:
-                db.update_cost(self._sel_cost_id, data)
-                self._sb.show(f"Cost '{description}' updated.")
-            else:
-                db.add_cost(data)
-                self._sb.show(f"Cost '{description}' added.")
-            self._clear_form()
-            self._load_table()
-            self._refresh_stats()
-        except Exception as e:
-            messagebox.showerror("Error", f"Could not save cost:\n{e}", parent=self)
 
     def _mark_paid(self):
         if not self._sel_cost_id:
@@ -374,30 +227,10 @@ class CostsPanel(tk.Frame):
         if not self._sel_cost_id:
             messagebox.showwarning("No Selection", "Select a cost to edit.", parent=self)
             return
-
         cost = db.get_cost_by_id(self._sel_cost_id)
         if not cost:
             return
-
-        cost_type = "Course-wise" if cost["cost_type"] == "course-wise" else "General"
-        self._type_var.set(cost_type)
-        self._on_type_change()
-
-        if cost["course_id"] and cost["course_name"] != "—":
-            course_display = f"{cost['course_name']}"
-            # Find matching entry in combo
-            for key in self._course_map:
-                if cost["course_name"] in key:
-                    self._course_var.set(key)
-                    break
-
-        self._desc_field.set(cost.get("description", ""))
-        self._amount_field.set(str(int(cost.get("amount", 0))))
-        self._paid_amount_var.set(str(int(cost.get("paid_amount", 0))))
-        self._bearer_var.set(cost.get("paid_by", ""))
-        self._investor_var.set(cost.get("investor", ""))
-        self._note_var.set(cost.get("note", ""))
-        self._mode_label.config(text=f"Mode: Editing — {cost['description']}")
+        self._add_cost(prefill=cost)
 
     def _delete_cost(self):
         if not self._sel_cost_id:
@@ -411,7 +244,7 @@ class CostsPanel(tk.Frame):
         if messagebox.askyesno("Confirm Delete", f"Delete cost '{cost['description']}'?", parent=self):
             db.delete_cost(self._sel_cost_id)
             self._sb.show("Cost deleted.", color=theme.DANGER)
-            self._clear_form()
+            self._sel_cost_id = None
             self._load_table()
             self._refresh_stats()
 
@@ -429,18 +262,6 @@ class CostsPanel(tk.Frame):
                 except ValueError:
                     self._sel_cost_id = None
 
-    def _clear_form(self):
-        self._type_var.set("Course-wise")
-        self._on_type_change()
-        self._course_var.set("")
-        self._desc_field.clear()
-        self._amount_field.clear()
-        self._paid_amount_var.set("0")
-        self._bearer_var.set("")
-        self._investor_var.set("")
-        self._note_var.set("")
-        self._sel_cost_id = None
-        self._mode_label.config(text="Mode: Add New")
 
     def _refresh_stats(self):
         # Clear previous stats
@@ -692,7 +513,289 @@ class CostsPanel(tk.Frame):
         except Exception as e:
             messagebox.showerror("PDF Error", str(e), parent=self)
 
+    def _add_cost_bearer(self):
+        """Open dialog to register a new cost bearer with auto-generated bearer_id."""
+        dialog = tk.Toplevel(self)
+        dialog.title("Add Cost Bearer")
+        dialog.geometry("420x360")
+        dialog.minsize(360, 300)
+        dialog.resizable(True, True)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        # Buttons pinned to bottom first so they're never hidden
+        btn_bar = tk.Frame(dialog, bg=theme.BG)
+        btn_bar.pack(side="bottom", fill="x", padx=18, pady=12)
+        tk.Frame(dialog, bg=theme.DIVIDER, height=1).pack(side="bottom", fill="x")
+
+        form = tk.Frame(dialog, bg=theme.BG)
+        form.pack(fill="both", expand=True, padx=18, pady=(14, 4))
+
+        def _lbl(text, required=False):
+            row = tk.Frame(form, bg=theme.BG)
+            row.pack(fill="x", pady=(10, 2))
+            tk.Label(row, text=text, font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.TEXT_DARK).pack(side="left")
+            if required:
+                tk.Label(row, text=" *", font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.DANGER).pack(side="left")
+
+        def _entry(var):
+            e = tk.Entry(form, textvariable=var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
+                         relief="solid", bd=1)
+            e.pack(fill="x", pady=(0, 2), ipady=7)
+            return e
+
+        info = tk.Frame(form, bg="#eef4ff", relief="solid", bd=1)
+        info.pack(fill="x", pady=(0, 8))
+        tk.Label(info, text="Bearer ID will be auto-generated  (e.g. bearers_001)",
+                 font=theme.FONT_SMALL, fg=theme.ACCENT, bg="#eef4ff").pack(padx=10, pady=7, anchor="w")
+
+        _lbl("Bearer Name", required=True)
+        name_var = tk.StringVar()
+        name_e = _entry(name_var)
+        name_e.focus_set()
+
+        _lbl("Phone (optional)")
+        phone_var = tk.StringVar()
+        _entry(phone_var)
+
+        _lbl("Notes (optional)")
+        notes_var = tk.StringVar()
+        _entry(notes_var)
+
+        tk.Label(form, text="* Required field", font=theme.FONT_SMALL,
+                 fg=theme.DANGER, bg=theme.BG).pack(anchor="w", pady=(8, 0))
+
+        def confirm():
+            name = name_var.get().strip()
+            if not name:
+                messagebox.showwarning("Validation", "Bearer name is required.", parent=dialog)
+                return
+            bearer_id = db.add_cost_bearer({
+                "name": name,
+                "phone": phone_var.get().strip(),
+                "notes": notes_var.get().strip(),
+            })
+            messagebox.showinfo("Bearer Added",
+                                f"Cost bearer registered!\n\nName: {name}\nID: {bearer_id}", parent=dialog)
+            self._sb.show(f"Cost bearer '{name}' registered as {bearer_id}.")
+            dialog.destroy()
+            self._load_table()
+            self._refresh_stats()
+
+        tk.Button(btn_bar, text="Save", command=confirm, bg=theme.SUCCESS, fg="white",
+                  relief="flat", padx=28, pady=9, font=theme.FONT_BODY_B, cursor="hand2").pack(side="left", padx=(0, 8))
+        tk.Button(btn_bar, text="Cancel", command=dialog.destroy, bg=theme.BG_ALT, fg=theme.TEXT_DARK,
+                  relief="flat", padx=28, pady=9, font=theme.FONT_BODY_B, cursor="hand2").pack(side="left")
+
+    def _add_cost(self, prefill=None):
+        """Open dialog to add a new cost, or edit an existing one (prefill=cost dict)."""
+        editing = prefill is not None
+        dialog = tk.Toplevel(self)
+        dialog.title("Edit Cost" if editing else "Add Cost")
+        dialog.geometry("460x580")
+        dialog.minsize(400, 480)
+        dialog.resizable(True, True)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        # Button bar pinned to bottom — packed first so it's never clipped
+        btn_bar = tk.Frame(dialog, bg=theme.BG)
+        btn_bar.pack(side="bottom", fill="x", padx=18, pady=12)
+        tk.Frame(dialog, bg=theme.DIVIDER, height=1).pack(side="bottom", fill="x")
+
+        form = tk.Frame(dialog, bg=theme.BG)
+        form.pack(fill="both", expand=True, padx=18, pady=(14, 4))
+
+        def _lbl(text, required=False):
+            row = tk.Frame(form, bg=theme.BG)
+            row.pack(fill="x", pady=(8, 1))
+            tk.Label(row, text=text, font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.TEXT_DARK).pack(side="left")
+            if required:
+                tk.Label(row, text=" *", font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.DANGER).pack(side="left")
+
+        def _entry(var):
+            e = tk.Entry(form, textvariable=var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
+                         relief="solid", bd=1)
+            e.pack(fill="x", pady=(0, 2), ipady=6)
+            return e
+
+        # Cost type
+        _lbl("Cost Type", required=True)
+        type_var = tk.StringVar(value=("Course-wise" if not editing else
+                                       ("Course-wise" if prefill.get("cost_type") == "course-wise" else "General")))
+        type_combo = ttk.Combobox(form, textvariable=type_var, values=COST_TYPES,
+                                   state="readonly", font=theme.FONT_BODY)
+        type_combo.pack(fill="x", pady=(0, 2))
+
+        # Course selector
+        _lbl("Course (for course-wise costs)")
+        courses = db.get_course_names()
+        course_map = {f"{c[1]} (৳{c[2]:,.0f})": c[0] for c in courses}
+        course_var = tk.StringVar()
+        course_combo = ttk.Combobox(form, textvariable=course_var, values=list(course_map.keys()),
+                                     state="readonly", font=theme.FONT_BODY)
+        course_combo.pack(fill="x", pady=(0, 2))
+
+        def _on_type_change(*_):
+            if type_var.get() == "General":
+                course_var.set("")
+                course_combo.config(state="disabled")
+            else:
+                course_combo.config(state="readonly")
+
+        type_combo.bind("<<ComboboxSelected>>", _on_type_change)
+        _on_type_change()
+
+        if editing and prefill.get("cost_type") == "course-wise":
+            for key in course_map:
+                if prefill.get("course_name", "") in key:
+                    course_var.set(key)
+                    break
+
+        # Description
+        _lbl("Description", required=True)
+        desc_var = tk.StringVar(value=prefill.get("description", "") if editing else "")
+        _entry(desc_var)
+
+        # Amount
+        _lbl("Amount (৳)", required=True)
+        amount_var = tk.StringVar(value=str(int(prefill.get("amount", 0))) if editing else "")
+        _entry(amount_var)
+
+        # Paid amount
+        _lbl("Paid Amount (৳)")
+        paid_var = tk.StringVar(value=str(int(prefill.get("paid_amount", 0))) if editing else "0")
+        _entry(paid_var)
+
+        # ── Cost Bearer with autocomplete (required) ──────────────────────────
+        _lbl("Cost Bearer", required=True)
+        bearer_names = db.get_cost_bearer_names()
+        bearer_var = tk.StringVar(value=prefill.get("paid_by", "") or "" if editing else "")
+        bearer_entry = tk.Entry(form, textvariable=bearer_var, font=theme.FONT_BODY,
+                                bg=theme.INPUT_BG, relief="solid", bd=1)
+        bearer_entry.pack(fill="x", pady=(0, 2), ipady=6)
+
+        _ac_win = [None]
+
+        def _hide_ac(*_):
+            if _ac_win[0]:
+                try:
+                    _ac_win[0].destroy()
+                except Exception:
+                    pass
+                _ac_win[0] = None
+
+        def _show_ac(matches):
+            _hide_ac()
+            if not matches:
+                return
+            win = tk.Toplevel(dialog)
+            win.wm_overrideredirect(True)
+            win.wm_attributes("-topmost", True)
+            bearer_entry.update_idletasks()
+            x = bearer_entry.winfo_rootx()
+            y = bearer_entry.winfo_rooty() + bearer_entry.winfo_height()
+            w = bearer_entry.winfo_width()
+            win.geometry(f"{w}x{min(len(matches) * 26, 150)}+{x}+{y}")
+            lb = tk.Listbox(win, font=theme.FONT_BODY, bg=theme.INPUT_BG,
+                            fg=theme.TEXT_DARK, selectbackground=theme.ACCENT,
+                            selectforeground="white", relief="solid", bd=1,
+                            activestyle="none")
+            lb.pack(fill="both", expand=True)
+            for m in matches:
+                lb.insert("end", m)
+
+            def _pick(event=None):
+                sel = lb.curselection()
+                if sel:
+                    bearer_var.set(lb.get(sel[0]))
+                    _hide_ac()
+                    bearer_entry.icursor("end")
+
+            lb.bind("<ButtonRelease-1>", _pick)
+            lb.bind("<Return>", _pick)
+            _ac_win[0] = win
+
+        def _on_bearer_change(*_):
+            q = bearer_var.get().strip().lower()
+            _show_ac([n for n in bearer_names if q in n.lower()]) if q else _hide_ac()
+
+        bearer_var.trace_add("write", _on_bearer_change)
+        bearer_entry.bind("<Escape>", _hide_ac)
+        bearer_entry.bind("<FocusOut>", lambda e: dialog.after(180, _hide_ac))
+        dialog.bind("<Destroy>", _hide_ac)
+
+        # Notes
+        _lbl("Notes (optional)")
+        note_var = tk.StringVar(value=prefill.get("note", "") or "" if editing else "")
+        _entry(note_var)
+
+        tk.Label(form, text="* Required fields", font=theme.FONT_SMALL,
+                 fg=theme.DANGER, bg=theme.BG).pack(anchor="w", pady=(8, 0))
+
+        def confirm():
+            _hide_ac()
+            description = desc_var.get().strip()
+            if not description:
+                messagebox.showwarning("Validation", "Description is required.", parent=dialog)
+                return
+            try:
+                amount = float(amount_var.get())
+                if amount <= 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Validation", "Amount must be a positive number.", parent=dialog)
+                return
+            try:
+                paid_amount = float(paid_var.get() or "0")
+                if paid_amount < 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Validation", "Paid amount must be non-negative.", parent=dialog)
+                return
+            bearer = bearer_var.get().strip()
+            if not bearer:
+                messagebox.showwarning("Validation", "Cost Bearer is required.", parent=dialog)
+                return
+
+            cost_type_val = type_var.get()
+            course_id = None
+            if cost_type_val == "Course-wise":
+                if not course_var.get():
+                    messagebox.showwarning("Validation", "Select a course for course-wise costs.", parent=dialog)
+                    return
+                course_id = course_map.get(course_var.get())
+
+            data = {
+                "cost_type": "general" if cost_type_val == "General" else "course-wise",
+                "course_id": course_id,
+                "description": description,
+                "amount": amount,
+                "paid_amount": paid_amount,
+                "paid_by": bearer,
+                "paid_date": date.today().isoformat() if paid_amount > 0 else None,
+                "note": note_var.get().strip() or None,
+                "investor": prefill.get("investor") if editing else None,
+            }
+
+            try:
+                if editing:
+                    db.update_cost(self._sel_cost_id, data)
+                    self._sb.show(f"Cost '{description}' updated.")
+                else:
+                    db.add_cost(data)
+                    self._sb.show(f"Cost '{description}' added.")
+                dialog.destroy()
+                self._load_table()
+                self._refresh_stats()
+            except Exception as e:
+                messagebox.showerror("Error", f"Could not save cost:\n{e}", parent=dialog)
+
+        tk.Button(btn_bar, text="Save", command=confirm, bg=theme.SUCCESS, fg="white",
+                  relief="flat", padx=28, pady=9, font=theme.FONT_BODY_B, cursor="hand2").pack(side="left", padx=(0, 8))
+        tk.Button(btn_bar, text="Cancel", command=dialog.destroy, bg=theme.BG_ALT, fg=theme.TEXT_DARK,
+                  relief="flat", padx=28, pady=9, font=theme.FONT_BODY_B, cursor="hand2").pack(side="left")
+
     def refresh(self):
         self._load_table()
         self._refresh_stats()
-        self._load_courses()

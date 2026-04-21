@@ -71,6 +71,7 @@ class InvestorsPanel(tk.Frame):
 
         tb = W.Toolbar(right.inner, search_cmd=self._filter_table, search_hint="Filter by investor name…")
         tb.grid(row=1, column=0, sticky="ew", padx=8, pady=(8, 4))
+        tb.add_btn("Add Investor", self._add_investor, color=theme.ACCENT2, icon="👤")
         tb.add_btn("Add Investment", self._add_investment, color=theme.SUCCESS, icon="➕")
         tb.add_btn("Receipt PDF", self._gen_pdf, color="#7c3aed", icon="📄")
         tb.add_btn("View Profile", self._view_profile, color=theme.ACCENT2, icon="👤")
@@ -89,7 +90,7 @@ class InvestorsPanel(tk.Frame):
         self._summary_scroll.grid(row=2, column=1, sticky="ns", pady=8)
         self._summary_table.bind("<<TreeviewSelect>>", self._on_select)
 
-        record_cols = ("Date", "Investor", "Amount", "Student", "Notes")
+        record_cols = ("Date", "Investor", "Amount", "Burned by", "Notes")
         self._records_table = W.StyledTable(right.inner, columns=record_cols)
         for c, w in zip(record_cols, [100, 160, 100, 140, 180]):
             anch = "center" if c in ("Date", "Amount") else "w"
@@ -408,14 +409,14 @@ class InvestorsPanel(tk.Frame):
 
         for inv in investments:
             if self._filter_query and self._filter_query.lower() not in (
-                    inv.get("investor_name", "").lower() + inv.get("student_name", "").lower() + str(inv.get("amount", ""))):
+                    inv.get("investor_name", "").lower() + inv.get("burned_by", "").lower() + str(inv.get("amount", ""))):
                 continue
 
             self._records_table.add_row((
                 inv.get("invest_date", ""),
                 inv.get("investor_name", ""),
                 f"৳{float(inv.get('amount', 0)):,.0f}",
-                inv.get("student_name", "—") or "—",
+                inv.get("burned_by", "—") or "—",
                 inv.get("notes", ""),
             ), iid=str(inv.get("id")))
 
@@ -435,6 +436,76 @@ class InvestorsPanel(tk.Frame):
                     self._sel_investment_id = int(sel[0])
                 except ValueError:
                     self._sel_investment_id = None
+
+    def _add_investor(self):
+        """Open dialog to register a new investor with an auto-generated investor_id."""
+        dialog = tk.Toplevel(self)
+        dialog.title("Add Investor")
+        dialog.geometry("400x320")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        form = tk.Frame(dialog, bg=theme.BG)
+        form.pack(fill="both", expand=True, padx=18, pady=14)
+
+        def _lbl(text, required=False):
+            row = tk.Frame(form, bg=theme.BG)
+            row.pack(fill="x", pady=(8, 2))
+            tk.Label(row, text=text, font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.TEXT_DARK).pack(side="left")
+            if required:
+                tk.Label(row, text=" *", font=theme.FONT_SMALL_B, bg=theme.BG, fg=theme.DANGER).pack(side="left")
+
+        def _entry(var):
+            e = tk.Entry(form, textvariable=var, font=theme.FONT_BODY, bg=theme.INPUT_BG,
+                         relief="solid", bd=1)
+            e.pack(fill="x", pady=(0, 2), ipady=6)
+            return e
+
+        # Show a preview of the auto-generated ID
+        preview_frame = tk.Frame(form, bg=theme.BG_ALT, relief="solid", bd=1)
+        preview_frame.pack(fill="x", pady=(0, 6))
+        tk.Label(preview_frame, text="Investor ID will be auto-generated (e.g. investor_001)",
+                 font=theme.FONT_SMALL, fg=theme.TEXT_MID, bg=theme.BG_ALT).pack(padx=8, pady=6)
+
+        _lbl("Investor Name", required=True)
+        name_var = tk.StringVar()
+        name_e = _entry(name_var)
+        name_e.focus_set()
+
+        _lbl("Phone (optional)")
+        phone_var = tk.StringVar()
+        _entry(phone_var)
+
+        _lbl("Notes (optional)")
+        notes_var = tk.StringVar()
+        _entry(notes_var)
+
+        tk.Label(form, text="* Required fields", font=theme.FONT_SMALL,
+                 fg=theme.DANGER, bg=theme.BG).pack(anchor="w", pady=(6, 0))
+
+        def confirm():
+            name = name_var.get().strip()
+            if not name:
+                messagebox.showwarning("Validation", "Investor name is required.", parent=dialog)
+                return
+            investor_id = db.add_investor({
+                "name": name,
+                "phone": phone_var.get().strip(),
+                "notes": notes_var.get().strip(),
+            })
+            messagebox.showinfo("Investor Added",
+                                f"Investor registered!\n\nName: {name}\nID: {investor_id}", parent=dialog)
+            self._sb.show(f"Investor '{name}' registered as {investor_id}.")
+            dialog.destroy()
+            self._refresh_all()
+
+        btn_frame = tk.Frame(dialog, bg=theme.BG)
+        btn_frame.pack(pady=10)
+        tk.Button(btn_frame, text="Save", command=confirm, bg=theme.SUCCESS, fg="white",
+                  relief="flat", padx=24, pady=8, font=theme.FONT_BODY_B).pack(side="left", padx=6)
+        tk.Button(btn_frame, text="Cancel", command=dialog.destroy, bg=theme.TEXT_LIGHT,
+                  relief="flat", padx=24, pady=8, font=theme.FONT_BODY_B).pack(side="left", padx=6)
 
     def _add_investment(self):
         import pdf_gen
@@ -461,10 +532,70 @@ class InvestorsPanel(tk.Frame):
             e.pack(fill="x", pady=(0, 2), ipady=6)
             return e
 
+        # ── Investor Name with autocomplete ──────────────────────────────────
         _lbl("Investor Name", required=True)
         name_var = tk.StringVar()
-        _entry(name_var)
+        name_entry = tk.Entry(form, textvariable=name_var, font=theme.FONT_BODY,
+                              bg=theme.INPUT_BG, relief="solid", bd=1)
+        name_entry.pack(fill="x", pady=(0, 2), ipady=6)
+        name_entry.focus_set()
 
+        investor_names = db.get_investor_names()
+        _ac_win = [None]
+
+        def _hide_ac(*_):
+            if _ac_win[0]:
+                try:
+                    _ac_win[0].destroy()
+                except Exception:
+                    pass
+                _ac_win[0] = None
+
+        def _show_ac(matches):
+            _hide_ac()
+            if not matches:
+                return
+            win = tk.Toplevel(dialog)
+            win.wm_overrideredirect(True)
+            win.wm_attributes("-topmost", True)
+            name_entry.update_idletasks()
+            x = name_entry.winfo_rootx()
+            y = name_entry.winfo_rooty() + name_entry.winfo_height()
+            w = name_entry.winfo_width()
+            row_h = 24
+            win.geometry(f"{w}x{min(len(matches) * row_h, 144)}+{x}+{y}")
+            lb = tk.Listbox(win, font=theme.FONT_BODY, bg=theme.INPUT_BG,
+                            fg=theme.TEXT_DARK, selectbackground=theme.ACCENT,
+                            selectforeground="white", relief="solid", bd=1,
+                            activestyle="none")
+            lb.pack(fill="both", expand=True)
+            for m in matches:
+                lb.insert("end", m)
+
+            def _pick(event=None):
+                sel = lb.curselection()
+                if sel:
+                    name_var.set(lb.get(sel[0]))
+                    _hide_ac()
+                    name_entry.icursor("end")
+
+            lb.bind("<ButtonRelease-1>", _pick)
+            lb.bind("<Return>", _pick)
+            _ac_win[0] = win
+
+        def _on_name_change(*_):
+            q = name_var.get().strip().lower()
+            if not q:
+                _hide_ac()
+                return
+            _show_ac([n for n in investor_names if q in n.lower()])
+
+        name_var.trace_add("write", _on_name_change)
+        name_entry.bind("<Escape>", _hide_ac)
+        name_entry.bind("<FocusOut>", lambda e: dialog.after(180, _hide_ac))
+        dialog.bind("<Destroy>", _hide_ac)
+
+        # ── Rest of the form ─────────────────────────────────────────────────
         _lbl("Amount (৳)", required=True)
         amount_var = tk.StringVar()
         _entry(amount_var)
@@ -473,32 +604,23 @@ class InvestorsPanel(tk.Frame):
         date_var = tk.StringVar(value=date.today().isoformat())
         _entry(date_var)
 
-        # ── Student selector ────────────────────────────────────────────────
-        _lbl("Link to Student (optional)")
-        students = db.get_student_names_list()
-        student_options = ["— None —"] + [f"{s['student_id']} — {s['name']}" for s in students]
-        student_db_ids = [None] + [s['id'] for s in students]
-        student_names_map = {f"{s['student_id']} — {s['name']}": s['name'] for s in students}
-
-        student_var = tk.StringVar(value="— None —")
-        student_cb = ttk.Combobox(form, textvariable=student_var, values=student_options,
-                                   state="readonly", font=theme.FONT_BODY)
-        student_cb.pack(fill="x", pady=(0, 2), ipady=4)
+        _lbl("Burned by (optional)")
+        burned_by_var = tk.StringVar()
+        _entry(burned_by_var)
 
         _lbl("Notes")
         notes_var = tk.StringVar()
         _entry(notes_var)
 
-        # required legend
         tk.Label(form, text="* Required fields", font=theme.FONT_SMALL,
                  fg=theme.DANGER, bg=theme.BG).pack(anchor="w", pady=(6, 0))
 
         def confirm():
+            _hide_ac()
             name = name_var.get().strip()
             if not name:
                 messagebox.showwarning("Validation", "Investor name is required.", parent=dialog)
                 return
-
             try:
                 amount = float(amount_var.get())
                 if amount <= 0:
@@ -506,34 +628,25 @@ class InvestorsPanel(tk.Frame):
             except ValueError:
                 messagebox.showwarning("Validation", "Enter a valid positive amount.", parent=dialog)
                 return
-
             invest_date = date_var.get().strip()
             if not invest_date:
                 messagebox.showwarning("Validation", "Investment date is required.", parent=dialog)
                 return
 
-            # Resolve student selection
-            sel_student = student_var.get()
-            s_db_id = None
-            s_name = None
-            if sel_student and sel_student != "— None —":
-                idx = student_options.index(sel_student)
-                s_db_id = student_db_ids[idx]
-                s_name = student_names_map.get(sel_student)
-
+            burned_by = burned_by_var.get().strip() or None
             inv_id = db.add_investment({
                 "investor_name": name,
                 "amount": amount,
                 "invest_date": invest_date,
                 "notes": notes_var.get().strip(),
-                "student_db_id": s_db_id,
-                "student_name": s_name,
+                "student_db_id": None,
+                "student_name": None,
+                "burned_by": burned_by,
             })
             self._sb.show(f"Investment of ৳{amount:,.0f} added for {name}.")
             dialog.destroy()
             self._refresh_all()
 
-            # Offer to print receipt
             if messagebox.askyesno("Receipt", "Generate investment receipt PDF?", parent=self):
                 try:
                     inv_data = db.get_investment_by_id(inv_id)

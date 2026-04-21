@@ -393,9 +393,9 @@ def generate_investment_receipt(investment: dict, previous_total: float = 0.0,
         ("Previous Investment", f"৳ {previous_total:,.2f}",         "normal"),
         ("Total Investment",  f"৳ {total_invested:,.2f}",        "good"),
     ]
-    student_name = investment.get("student_name")
-    if student_name:
-        fields.append(("Linked Student", student_name, "normal"))
+    burned_by = investment.get("burned_by")
+    if burned_by:
+        fields.append(("Burned by", burned_by, "normal"))
     fields.append(("Notes", investment.get("notes", "") or "—", "normal"))
 
     story.append(_detail_table(fields))

@@ -134,6 +134,30 @@ def _run_migrations(c):
     except Exception:
         pass
 
+    # Create cost bearers registry table
+    try:
+        c.execute("""CREATE TABLE IF NOT EXISTS cost_bearers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bearer_id TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            phone TEXT,
+            notes TEXT,
+            created TEXT DEFAULT (datetime('now','localtime')))""")
+    except Exception:
+        pass
+
+    # Create investors registry table
+    try:
+        c.execute("""CREATE TABLE IF NOT EXISTS investors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            investor_id TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            phone TEXT,
+            notes TEXT,
+            created TEXT DEFAULT (datetime('now','localtime')))""")
+    except Exception:
+        pass
+
     # Create permanent investments table for investor contributions
     try:
         c.execute("""CREATE TABLE IF NOT EXISTS investments (
@@ -144,17 +168,20 @@ def _run_migrations(c):
             notes TEXT,
             student_db_id INTEGER,
             student_name TEXT,
+            burned_by TEXT,
             created TEXT DEFAULT (datetime('now','localtime')))""")
     except Exception:
         pass
 
-    # Migrate existing investments table to add student columns if missing
+    # Migrate existing investments table to add columns if missing
     try:
         existing_cols = [row[1] for row in c.execute("PRAGMA table_info(investments)").fetchall()]
         if "student_db_id" not in existing_cols:
             c.execute("ALTER TABLE investments ADD COLUMN student_db_id INTEGER")
         if "student_name" not in existing_cols:
             c.execute("ALTER TABLE investments ADD COLUMN student_name TEXT")
+        if "burned_by" not in existing_cols:
+            c.execute("ALTER TABLE investments ADD COLUMN burned_by TEXT")
     except Exception:
         pass
 
@@ -593,9 +620,10 @@ def add_investment(data):
     data.setdefault("notes", "")
     data.setdefault("student_db_id", None)
     data.setdefault("student_name", None)
+    data.setdefault("burned_by", None)
     conn = get_connection()
-    conn.execute("""INSERT INTO investments (investor_name,amount,invest_date,notes,student_db_id,student_name)
-        VALUES (:investor_name,:amount,:invest_date,:notes,:student_db_id,:student_name)""", data)
+    conn.execute("""INSERT INTO investments (investor_name,amount,invest_date,notes,student_db_id,student_name,burned_by)
+        VALUES (:investor_name,:amount,:invest_date,:notes,:student_db_id,:student_name,:burned_by)""", data)
     conn.commit(); investment_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]; conn.close(); return investment_id
 
 def get_investment_by_id(investment_id):
@@ -663,6 +691,80 @@ def get_investor_previous_total(investor_name, invest_date, investment_id):
     """, (investor_name, invest_date, invest_date, investment_id)).fetchone()
     conn.close()
     return float(row[0] or 0)
+
+
+# ── Cost Bearer Registry ──────────────────────────────────────────────────────
+def _generate_bearer_id(conn):
+    row = conn.execute("SELECT COUNT(*) FROM cost_bearers").fetchone()
+    next_num = (row[0] or 0) + 1
+    candidate = f"bearers_{next_num:03d}"
+    while conn.execute("SELECT 1 FROM cost_bearers WHERE bearer_id=?", (candidate,)).fetchone():
+        next_num += 1
+        candidate = f"bearers_{next_num:03d}"
+    return candidate
+
+def add_cost_bearer(data):
+    """Register a new cost bearer with an auto-generated bearer_id."""
+    conn = get_connection()
+    bearer_id = _generate_bearer_id(conn)
+    conn.execute(
+        "INSERT INTO cost_bearers (bearer_id, name, phone, notes) VALUES (?, ?, ?, ?)",
+        (bearer_id, data.get("name", ""), data.get("phone", "") or "", data.get("notes", "") or "")
+    )
+    conn.commit()
+    conn.close()
+    return bearer_id
+
+def get_all_cost_bearers():
+    """Return all registered cost bearers ordered by name."""
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM cost_bearers ORDER BY name COLLATE NOCASE").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def get_cost_bearer_names():
+    """Return list of registered cost bearer names for autocomplete."""
+    conn = get_connection()
+    rows = conn.execute("SELECT name FROM cost_bearers ORDER BY name COLLATE NOCASE").fetchall()
+    conn.close()
+    return [r[0] for r in rows]
+
+
+# ── Investor Registry ─────────────────────────────────────────────────────────
+def _generate_investor_id(conn):
+    row = conn.execute("SELECT COUNT(*) FROM investors").fetchone()
+    next_num = (row[0] or 0) + 1
+    candidate = f"investor_{next_num:03d}"
+    while conn.execute("SELECT 1 FROM investors WHERE investor_id=?", (candidate,)).fetchone():
+        next_num += 1
+        candidate = f"investor_{next_num:03d}"
+    return candidate
+
+def add_investor(data):
+    """Register a new named investor with an auto-generated investor_id."""
+    conn = get_connection()
+    investor_id = _generate_investor_id(conn)
+    conn.execute(
+        "INSERT INTO investors (investor_id, name, phone, notes) VALUES (?, ?, ?, ?)",
+        (investor_id, data.get("name", ""), data.get("phone", "") or "", data.get("notes", "") or "")
+    )
+    conn.commit()
+    conn.close()
+    return investor_id
+
+def get_all_investors():
+    """Return all registered investors ordered by name."""
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM investors ORDER BY name COLLATE NOCASE").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def get_investor_names():
+    """Return a list of registered investor names for autocomplete."""
+    conn = get_connection()
+    rows = conn.execute("SELECT name FROM investors ORDER BY name COLLATE NOCASE").fetchall()
+    conn.close()
+    return [r[0] for r in rows]
 
 
 def record_cost_payment(cost_id, paid_amount, employee_id=None, paid_by=None):
