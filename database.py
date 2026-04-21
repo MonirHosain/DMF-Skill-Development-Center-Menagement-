@@ -9,7 +9,7 @@ from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH  = os.path.join(BASE_DIR, "data", "school.db")
-RESET_INVESTOR_AND_COST_DATA = True  # Set to False once initial reset is complete
+RESET_INVESTOR_AND_COST_DATA = False
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
@@ -94,6 +94,7 @@ def _run_migrations(c):
         ("students", "final_amount",     "REAL DEFAULT 0"),
         ("students", "course_id",        "INTEGER"),
         ("students", "student_type",     "TEXT DEFAULT 'course'"),
+        ("students", "is_active",        "INTEGER DEFAULT 1"),
         ("payments", "discount",         "REAL DEFAULT 0"),
         ("payments", "employee_id",      "INTEGER"),
         ("payments", "receipt_type",     "TEXT DEFAULT 'payment'"),
@@ -257,6 +258,7 @@ def _enrich(row):
     d["final_amount"] = float(d.get("final_amount") or 0)
     d["discount"]     = float(d.get("discount") or 0)
     d["student_type"] = d.get("student_type") or "course"
+    d["is_active"]    = int(d.get("is_active") if d.get("is_active") is not None else 1)
     d["due_amount"]   = max(0.0, d["final_amount"] - d["total_paid"])
     return d
 
@@ -292,6 +294,11 @@ def update_student(sid, data):
 
 def delete_student(sid):
     conn = get_connection(); conn.execute("DELETE FROM students WHERE id=?", (sid,)); conn.commit(); conn.close()
+
+def set_student_active(sid, is_active):
+    conn = get_connection()
+    conn.execute("UPDATE students SET is_active=? WHERE id=?", (1 if is_active else 0, sid))
+    conn.commit(); conn.close()
 
 def get_all_students(course_id=None):
     conn = get_connection(); sql = _STUDENT_SQL + " WHERE 1=1"; params=[]
@@ -740,6 +747,7 @@ def get_due_amount_for_student(sid):
 def get_dashboard_stats():
     conn = get_connection()
     total_students  = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+    active_students = conn.execute("SELECT COUNT(*) FROM students WHERE is_active=1").fetchone()[0]
     total_courses   = conn.execute("SELECT COUNT(*) FROM courses").fetchone()[0]
     total_employees = conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0]
     total_collected = float(conn.execute("SELECT COALESCE(SUM(amount),0) FROM payments").fetchone()[0])
@@ -747,8 +755,9 @@ def get_dashboard_stats():
     total_due       = max(0.0, total_final - total_collected)
     fully_paid      = conn.execute("SELECT COUNT(*) FROM students s WHERE s.final_amount > 0 AND s.final_amount <= (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.student_id=s.id)").fetchone()[0]
     conn.close()
-    return {"total_students":total_students,"total_courses":total_courses,"total_employees":total_employees,
-            "total_collected":total_collected,"total_due":total_due,"total_final":total_final,"fully_paid":fully_paid}
+    return {"total_students":total_students,"active_students":active_students,"total_courses":total_courses,
+            "total_employees":total_employees,"total_collected":total_collected,"total_due":total_due,
+            "total_final":total_final,"fully_paid":fully_paid}
 
 def get_monthly_collection():
     conn = get_connection(); rows = conn.execute("SELECT month, SUM(amount) AS total FROM payments GROUP BY month ORDER BY month").fetchall(); conn.close(); return [dict(r) for r in rows]

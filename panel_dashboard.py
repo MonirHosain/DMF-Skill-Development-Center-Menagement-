@@ -22,24 +22,34 @@ class DashboardPanel(tk.Frame):
 
         body = tk.Frame(self, bg=theme.BG); body.pack(fill="both", expand=True)
 
-        # ── Stat cards (2 rows of 3) ──────────────────────────────────────
+        # ── Stat cards: row 1 (4 cols) + row 2 (3 cols) ─────────────────
         cw = tk.Frame(body, bg=theme.BG); cw.pack(fill="x", padx=20, pady=14)
-        for i in range(3): cw.columnconfigure(i, weight=1, uniform="dc")
+        for i in range(4): cw.columnconfigure(i, weight=1, uniform="dc")
 
-        stat_defs = [
+        stat_row1 = [
             ("total_students",  "Total Students",   "👩‍🎓", theme.PRIMARY),
+            ("active_students", "Active Students",  "✅",   theme.SUCCESS),
             ("total_courses",   "Active Courses",   "📚",   theme.ACCENT2),
             ("total_collected", "Collected (৳)",    "💰",   theme.SUCCESS),
+        ]
+        for col_i, (key, lbl, icon, color) in enumerate(stat_row1):
+            padx = (0 if col_i==0 else 6, 6 if col_i<3 else 0)
+            c = W.StatCard(cw, lbl, "—", icon=icon, color=color)
+            c.grid(row=0, column=col_i, sticky="ew", padx=padx, pady=(0,8))
+            self._cards[key] = c
+
+        cw2 = tk.Frame(body, bg=theme.BG); cw2.pack(fill="x", padx=20, pady=(0,8))
+        for i in range(3): cw2.columnconfigure(i, weight=1, uniform="dc2")
+
+        stat_row2 = [
             ("total_due",       "Total Due (৳)",    "⚠️",   theme.DANGER),
-            ("fully_paid",      "Fully Paid",       "✅",   theme.SUCCESS),
+            ("fully_paid",      "Fully Paid",       "✔",    theme.SUCCESS),
             ("total_employees", "Staff Members",    "👤",   theme.INFO),
         ]
-        for idx, (key, lbl, icon, color) in enumerate(stat_defs):
-            row_i = idx // 3; col_i = idx % 3
-            padx  = (0 if col_i==0 else 6, 6 if col_i<2 else 0)
-            pady  = (0, 8) if row_i==0 else (0,0)
-            c = W.StatCard(cw, lbl, "—", icon=icon, color=color)
-            c.grid(row=row_i, column=col_i, sticky="ew", padx=padx, pady=pady)
+        for col_i, (key, lbl, icon, color) in enumerate(stat_row2):
+            padx = (0 if col_i==0 else 6, 6 if col_i<2 else 0)
+            c = W.StatCard(cw2, lbl, "—", icon=icon, color=color)
+            c.grid(row=0, column=col_i, sticky="ew", padx=padx)
             self._cards[key] = c
 
         # ── Cost summary section ──────────────────────────────────────
@@ -83,6 +93,7 @@ class DashboardPanel(tk.Frame):
     def refresh(self):
         stats = db.get_dashboard_stats()
         self._cards["total_students"].update_value(stats["total_students"])
+        self._cards["active_students"].update_value(stats["active_students"])
         self._cards["total_courses"].update_value(stats["total_courses"])
         self._cards["total_employees"].update_value(stats["total_employees"])
         self._cards["fully_paid"].update_value(stats["fully_paid"])

@@ -30,11 +30,12 @@ class StudentsPanel(tk.Frame):
         tb.add_btn("Edit",           self._open_edit,         icon="✏️", color=theme.ACCENT2)
         tb.add_btn("Delete",         self._delete_student,    icon="🗑",  color=theme.DANGER)
         tb.add_btn("Admission PDF",  self._gen_admission_pdf, icon="📄",  color="#7c3aed")
+        tb.add_btn("Toggle Active",  self._toggle_active,     icon="🔄",  color=theme.WARNING)
 
-        cols = ("ID","Name","Course","Phone","Admission","Course Fee","Paid","Due")
+        cols = ("ID","Name","Course","Phone","Admission","Course Fee","Paid","Due","Status")
         self._table = W.StyledTable(left.inner, columns=cols)
-        for c,w,anch in zip(cols,[90,160,120,100,100,90,80,80],
-                            ["center","w","w","center","center","e","e","e"]):
+        for c,w,anch in zip(cols,[90,160,120,100,100,90,80,80,70],
+                            ["center","w","w","center","center","e","e","e","center"]):
             self._table.column(c, width=w, anchor=anch)
         sb2 = ttk.Scrollbar(left.inner, orient="vertical", command=self._table.yview)
         self._table.configure(yscrollcommand=sb2.set)
@@ -56,11 +57,13 @@ class StudentsPanel(tk.Frame):
         rows = rows or db.get_all_students()
         for r in rows:
             due = r.get("due_amount", 0)
+            is_active = r.get("is_active", 1)
+            status_text = "Active" if is_active else "Inactive"
             tag = "paid" if due <= 0 and r["final_amount"]>0 else ("due" if due > 0 else None)
             self._table.add_row((
                 r["student_id"], r["name"], r["course_name"], r["phone"] or "",
                 r["admission_date"], f"৳{r['course_fee']:,.0f}",
-                f"৳{r['total_paid']:,.0f}", f"৳{due:,.0f}",
+                f"৳{r['total_paid']:,.0f}", f"৳{due:,.0f}", status_text,
             ), tag=tag)
 
     def _search(self, query):
@@ -90,7 +93,20 @@ class StudentsPanel(tk.Frame):
 
         tk.Label(f, text=row["name"], font=theme.FONT_H2, fg=theme.PRIMARY, bg=theme.CARD_BG).pack()
         tk.Label(f, text=f"ID: {row['student_id']}  |  {row['course_name']}", font=theme.FONT_SMALL,
-                 fg=theme.TEXT_LIGHT, bg=theme.CARD_BG).pack(pady=(0,6))
+                 fg=theme.TEXT_LIGHT, bg=theme.CARD_BG).pack(pady=(0,4))
+
+        # Active/Inactive badge + toggle button
+        is_active = row.get("is_active", 1)
+        status_fr = tk.Frame(f, bg=theme.CARD_BG); status_fr.pack(pady=(0,4))
+        badge_bg = theme.SUCCESS if is_active else theme.DANGER
+        badge_text = "● Active" if is_active else "● Inactive"
+        tk.Label(status_fr, text=badge_text, font=theme.FONT_SMALL_B, fg="white",
+                 bg=badge_bg, padx=8, pady=2).pack(side="left", padx=(0,8))
+        toggle_text = "Set Inactive" if is_active else "Set Active"
+        toggle_color = theme.DANGER if is_active else theme.SUCCESS
+        W.make_btn(status_fr, toggle_text, lambda r=row: self._toggle_active_from_profile(r),
+                   color=toggle_color, small=True).pack(side="left")
+
         tk.Frame(f, bg=theme.DIVIDER, height=1).pack(fill="x", pady=4)
 
         # Fee summary (highlighted)
@@ -190,6 +206,25 @@ class StudentsPanel(tk.Frame):
             self._sb.show("Admission PDF generated.")
         except Exception as e:
             messagebox.showerror("PDF Error", str(e), parent=self)
+
+    def _toggle_active(self):
+        if self._sel_id is None:
+            messagebox.showwarning("No Selection", "Select a student first.", parent=self); return
+        row = db.get_student_by_id(self._sel_id)
+        is_active = row.get("is_active", 1)
+        new_state = 0 if is_active else 1
+        label = "deactivate" if is_active else "activate"
+        if messagebox.askyesno("Confirm", f"Do you want to {label} '{row['name']}'?", parent=self):
+            db.set_student_active(self._sel_id, new_state)
+            self._load_table()
+            updated = db.get_student_by_id(self._sel_id)
+            self._show_profile(updated)
+            self._sb.show(f"Student {'activated' if new_state else 'deactivated'}.",
+                          color=theme.SUCCESS if new_state else theme.DANGER)
+
+    def _toggle_active_from_profile(self, row):
+        self._sel_id = row["id"]
+        self._toggle_active()
 
     def refresh(self): self._load_table()
 
